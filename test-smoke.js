@@ -214,6 +214,20 @@ vm.runInContext(src, ctx, { filename: "app.js" });
     updateHiddenIndicator();
     check("indicator: count zero → disabled", __registry.get("#btn-show-hidden").disabled === true);
 
+    // --- теги: русские названия в UI, ключи в данных
+    const nt = normalizeTags("Работа, семья, ИНСТИТУТ, моя-тега, Работа");
+    check("tags: RU labels → keys, custom kept, dedup", JSON.stringify(nt) === JSON.stringify(["work", "family", "school", "моя-тега"]));
+    check("tags: ru lowercase also maps", normalizeTags("работа") [0] === "work" && normalizeTags("прочее")[0] === "other");
+    check("tags: unknown passthrough", normalizeTags("Дача")[0] === "дача");
+    const tagged = mk({ tags: ["work", "дача"] });
+    tasks = [tagged];
+    openModal(tagged.id);
+    check("modal: input shows RU labels", __registry.get("#task-tags").value === "Работа, дача");
+    check("modal: datalist RU only", __registry.get("#known-tags").innerHTML.includes('value="Работа"') && __registry.get("#known-tags").innerHTML.includes('value="дача"') && !__registry.get("#known-tags").innerHTML.includes('value="work"'));
+    closeModal();
+    check("pill: RU capitalized", tagPill("work").includes("Работа") && tagPill("дача").includes("дача"));
+    tasks = [];
+
     return results;
   })()`, ctx);
 

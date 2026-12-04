@@ -4,7 +4,10 @@
 /* ---------- Константы ---------- */
 const STATUS_ORDER = ["todo", "doing", "waiting", "done"];
 const STATUS_LABELS = { todo: "Надо сделать", doing: "В работе", waiting: "Ожидание", done: "Выполнено" };
-const TAG_LABELS = { work: "работа", family: "семья", school: "институт", other: "прочее" };
+const TAG_LABELS = { work: "Работа", family: "Семья", school: "Институт", other: "Прочее" };
+// русские названия ↔ канонические ключи: в поле/списке человек видит «Работа»,
+// а в tasks.jsonl по-прежнему пишется "work"
+const TAG_ALIASES = Object.fromEntries(Object.entries(TAG_LABELS).map(([k, v]) => [v.toLowerCase(), k]));
 const TAG_CLASSES = { work: "tag", family: "tag tag-family", school: "tag tag-school", other: "tag tag-other" };
 const TAG_COLORS = { work: "#5b8def", family: "#f5a623", school: "#2fbf71", other: "#94a1b7" };
 function tagColor(tag) {
@@ -193,6 +196,7 @@ function normalizeTags(str) {
   return str
     .split(",")
     .map((t) => t.trim().toLowerCase())
+    .map((t) => TAG_ALIASES[t] || t)
     .filter((t) => {
       if (!t) return false;
       if (seen.has(t)) return false;
@@ -981,9 +985,9 @@ function renderAll() {
 
 /* ---------- Модалка ---------- */
 function fillKnownTags() {
-  const tags = new Set(["work", "family", "school", "other"]);
-  for (const t of tasks) for (const tag of t.tags) tags.add(tag);
-  els.knownTags.innerHTML = [...tags].map((t) => `<option value="${escapeHtml(t)}"></option>`).join("");
+  const shown = new Set(Object.values(TAG_LABELS));
+  for (const t of tasks) for (const tag of t.tags) shown.add(TAG_LABELS[tag] || tag);
+  els.knownTags.innerHTML = [...shown].map((t) => `<option value="${escapeHtml(t)}"></option>`).join("");
 }
 
 function syncReminderBlockVisibility() {
@@ -1001,7 +1005,7 @@ function openModal(id = null) {
     els.taskText.value = t.text;
     els.taskStatus.value = t.status;
     els.taskDue.value = t.due || "";
-    els.taskTags.value = t.tags.join(", ");
+    els.taskTags.value = t.tags.map((tag) => TAG_LABELS[tag] || tag).join(", ");
     els.taskNotes.value = t.notes;
     els.taskReminder.value = t.reminder || "";
     if (t.recur) {
