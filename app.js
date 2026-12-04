@@ -29,9 +29,8 @@ let selectedDate = null;
 let editingId = null;
 let dragCard = null;
 let fileHandle = null;    // FileSystemFileHandle из IndexedDB
-// вью-тумблеры шапки: показывать ли скрытые (флаг hidden НЕ меняется)
-let showHiddenWaiting = false;
-let showHiddenDone = false;
+// вью-тумблер шапки: показывать ли все скрытые (флаг hidden НЕ меняется)
+let showHidden = false;
 
 /* ---------- DOM ---------- */
 const $ = (s) => document.querySelector(s);
@@ -67,8 +66,7 @@ const els = {
   reminderModal: $("#reminder-modal"),
   reminderList: $("#reminder-list"),
   taskDelete: $("#task-delete"),
-  btnShowWaiting: $("#btn-show-waiting"),
-  btnShowDone: $("#btn-show-done"),
+  btnShowHidden: $("#btn-show-hidden"),
   settingsModal: $("#settings-modal"),
   settingsForm: $("#settings-form"),
   calGrid: $("#calendar-grid"),
@@ -947,46 +945,30 @@ function unhideTaskCard(id) {
   toast("Карточка снова видна");
 }
 
-// тумблер шапки: вкл/выкл показ скрытых карточек корзины (waiting/done).
-// Флаг hidden НЕ меняется — это только вид, на живёт перезагрузку
-function toggleHiddenView(kind) {
-  if (kind === "done") showHiddenDone = !showHiddenDone;
-  else showHiddenWaiting = !showHiddenWaiting;
+// тумблер шапки: вкл/выкл показ всех скрытых карточек.
+// Флаг hidden НЕ меняется — это только вид, живёт до перезагрузки
+function toggleHiddenView() {
+  showHidden = !showHidden;
   renderAll();
 }
 
-// какие карточки показывать в колонке с учётом тумблеров
+// какие карточки показывать в колонке с учётом тумблера
 function boardItems(status) {
-  return tasks.filter((t) =>
-    t.status === status &&
-    (!t.hidden || (status === "done" ? showHiddenDone : showHiddenWaiting))
-  );
+  return tasks.filter((t) => t.status === status && (!t.hidden || showHidden));
 }
 
 function updateHiddenIndicator() {
-  const hiddenWaiting = tasks.filter((t) => t.hidden && t.status !== "done").length;
-  const hiddenDone = tasks.filter((t) => t.hidden && t.status === "done").length;
-  const wEl = document.getElementById("header-waiting-count");
-  if (wEl) wEl.textContent = hiddenWaiting ? ` (${hiddenWaiting})` : "";
-  const dEl = document.getElementById("header-done-count");
-  if (dEl) dEl.textContent = hiddenDone ? ` (${hiddenDone})` : "";
-  if (els.btnShowWaiting) {
-    els.btnShowWaiting.disabled = hiddenWaiting === 0 && !showHiddenWaiting;
-    els.btnShowWaiting.classList.toggle("btn-active", showHiddenWaiting);
-    els.btnShowWaiting.title = showHiddenWaiting
-      ? `Скрытые в ожидании (${hiddenWaiting}) показаны — нажмите, чтобы снова скрыть`
-      : hiddenWaiting
-        ? `Показать скрытые в ожидании (${hiddenWaiting})`
-        : "Скрытых карточек в ожидании нет";
-  }
-  if (els.btnShowDone) {
-    els.btnShowDone.disabled = hiddenDone === 0 && !showHiddenDone;
-    els.btnShowDone.classList.toggle("btn-active", showHiddenDone);
-    els.btnShowDone.title = showHiddenDone
-      ? `Скрытые завершённые (${hiddenDone}) показаны — нажмите, чтобы снова скрыть`
-      : hiddenDone
-        ? `Показать скрытые завершённые (${hiddenDone})`
-        : "Скрытых завершённых карточек нет";
+  const hiddenCount = tasks.filter((t) => t.hidden).length;
+  const cEl = document.getElementById("header-hidden-count");
+  if (cEl) cEl.textContent = hiddenCount ? ` (${hiddenCount})` : "";
+  if (els.btnShowHidden) {
+    els.btnShowHidden.disabled = hiddenCount === 0 && !showHidden;
+    els.btnShowHidden.classList.toggle("btn-active", showHidden);
+    els.btnShowHidden.title = showHidden
+      ? `Скрытые (${hiddenCount}) показаны — нажмите, чтобы снова скрыть`
+      : hiddenCount
+        ? `Показать скрытые карточки (${hiddenCount})`
+        : "Скрытых карточек нет";
   }
 }
 
@@ -1357,8 +1339,7 @@ function setupEvents() {
       toast("Ошибка чтения файла: " + e.message, "err");
     }
   });
-  els.btnShowWaiting.addEventListener("click", () => toggleHiddenView("waiting"));
-  els.btnShowDone.addEventListener("click", () => toggleHiddenView("done"));
+  els.btnShowHidden.addEventListener("click", () => toggleHiddenView());
   $("#btn-sync").addEventListener("click", () => syncAll());
 
   // календарь
