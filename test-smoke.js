@@ -66,6 +66,7 @@ const sandbox = {
   process,
 };
 sandbox.window.document = documentStub;
+sandbox.__registry = registry; // доступен тесту внутри vm как __registry
 sandbox.globalThis = sandbox;
 
 const src = fs.readFileSync(__dirname + "/app.js", "utf8");
@@ -185,6 +186,24 @@ vm.runInContext(src, ctx, { filename: "app.js" });
     els.reminderModal.classList.add("hidden");
     showReminderPopupIfNeeded();
     check("reveal: surfaced card in popup", els.reminderList.innerHTML.includes(hDue.id));
+    tasks = [];
+
+    // --- unhide по отдельным кнопкам
+    const uw1 = mk({ status: "waiting", hidden: true });
+    const uw2 = mk({ status: "todo", hidden: true });
+    const ud1 = mk({ status: "done", hidden: true });
+    const ud2 = mk({ status: "done", hidden: true });
+    const uvis = mk({ status: "waiting", hidden: false });
+    tasks = [uw1, uw2, ud1, ud2, uvis];
+    unhideTasks("waiting");
+    check("unhide waiting: only non-done unhidden", uw1.hidden === false && uw2.hidden === false && ud1.hidden === true && ud2.hidden === true && uvis.hidden === false);
+    unhideTasks("done");
+    check("unhide done: archive unhidden", ud1.hidden === false && ud2.hidden === false);
+    check("unhide empty bucket: no-op", unhideTasks("waiting") === undefined && tasks.every((t) => !t.hidden));
+    const ud3 = mk({ status: "done", hidden: true });
+    tasks = [ud3];
+    updateHiddenIndicator();
+    check("indicator: done count on ✔ button", __registry.get("#btn-show-done").disabled === false && __registry.get("#btn-show-waiting").disabled === true);
     tasks = [];
 
     return results;

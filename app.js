@@ -64,7 +64,8 @@ const els = {
   reminderModal: $("#reminder-modal"),
   reminderList: $("#reminder-list"),
   taskDelete: $("#task-delete"),
-  btnShowHidden: $("#btn-show-hidden"),
+  btnShowWaiting: $("#btn-show-waiting"),
+  btnShowDone: $("#btn-show-done"),
   settingsModal: $("#settings-modal"),
   settingsForm: $("#settings-form"),
   calGrid: $("#calendar-grid"),
@@ -926,29 +927,44 @@ function hideTask(id) {
   toast("Карточка скрыта");
 }
 
-function unhideAllTasks() {
+// kind="waiting" — скрытые, которые ещё в работе (ожидание/todo/doing);
+// kind="done" — скрытые завершённые (архив)
+function unhideTasks(kind) {
   let count = 0;
   for (const t of tasks) {
-    if (t.hidden) { t.hidden = false; count++; }
+    const isDone = t.status === "done";
+    if (t.hidden && ((kind === "done") === isDone)) {
+      t.hidden = false;
+      count++;
+    }
   }
   if (count === 0) {
-    toast("Скрытых задач нет");
+    toast(kind === "done" ? "Скрытых завершённых нет" : "Скрытых в ожидании нет");
     return;
   }
   renderAll();
   autoSaveFile();
-  toast(`Показано скрытых: ${count}`);
+  toast(kind === "done" ? `Показано завершённых: ${count}` : `Показано скрытых в ожидании: ${count}`);
 }
 
 function updateHiddenIndicator() {
-  const hiddenCount = tasks.filter((t) => t.hidden).length;
-  const el = document.getElementById("header-hidden-count");
-  if (el) el.textContent = hiddenCount ? ` (${hiddenCount})` : "";
-  if (els.btnShowHidden) {
-    els.btnShowHidden.disabled = hiddenCount === 0;
-    els.btnShowHidden.title = hiddenCount
-      ? `Показать скрытые (${hiddenCount})`
-      : "Скрытых карточек нет";
+  const hiddenWaiting = tasks.filter((t) => t.hidden && t.status !== "done").length;
+  const hiddenDone = tasks.filter((t) => t.hidden && t.status === "done").length;
+  const wEl = document.getElementById("header-waiting-count");
+  if (wEl) wEl.textContent = hiddenWaiting ? ` (${hiddenWaiting})` : "";
+  const dEl = document.getElementById("header-done-count");
+  if (dEl) dEl.textContent = hiddenDone ? ` (${hiddenDone})` : "";
+  if (els.btnShowWaiting) {
+    els.btnShowWaiting.disabled = hiddenWaiting === 0;
+    els.btnShowWaiting.title = hiddenWaiting
+      ? `Показать скрытые в ожидании (${hiddenWaiting})`
+      : "Скрытых карточек в ожидании нет";
+  }
+  if (els.btnShowDone) {
+    els.btnShowDone.disabled = hiddenDone === 0;
+    els.btnShowDone.title = hiddenDone
+      ? `Показать скрытые завершённые (${hiddenDone})`
+      : "Скрытых завершённых карточек нет";
   }
 }
 
@@ -1319,7 +1335,8 @@ function setupEvents() {
       toast("Ошибка чтения файла: " + e.message, "err");
     }
   });
-  els.btnShowHidden.addEventListener("click", unhideAllTasks);
+  els.btnShowWaiting.addEventListener("click", () => unhideTasks("waiting"));
+  els.btnShowDone.addEventListener("click", () => unhideTasks("done"));
   $("#btn-sync").addEventListener("click", () => syncAll());
 
   // календарь
