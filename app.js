@@ -59,6 +59,10 @@ const els = {
   taskRecurEvery: $("#task-recur-every"),
   taskRecurUnit: $("#task-recur-unit"),
   taskRecurUntil: $("#task-recur-until"),
+  taskReminder: $("#task-reminder"),
+  reminderBlock: $("#reminder-block"),
+  reminderModal: $("#reminder-modal"),
+  reminderList: $("#reminder-list"),
   taskDelete: $("#task-delete"),
   btnShowHidden: $("#btn-show-hidden"),
   settingsModal: $("#settings-modal"),
@@ -274,6 +278,66 @@ async function applyStatusChange(task, newStatus) {
   autoSaveFile();
   return "done";
 }
+/* ---------- Напоминания (статус «Ожидание») ---------- */
+// напоминание «созревает», когда дата наступила (или просрочена), карточка в ожидании,
+// и пользователь ещё не нажал «Уведомили»
+function isReminderDue(task) {
+  return task.status === "waiting" && !!task.reminder && !task.reminderAck && task.reminder <= todayISO();
+}
+function pendingReminders() {
+  return tasks.filter((t) => !t.hidden && isReminderDue(t));
+}
+function ackReminder(id) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t || !t.reminder) return;
+  t.reminderAck = true;
+  t.updated = new Date().toISOString();
+  renderAll();
+  autoSaveFile();
+  refreshReminderModal();
+  toast("Напоминание подтверждено");
+}
+function ackAllReminders() {
+  const pend = pendingReminders();
+  if (!pend.length) return;
+  for (const t of pend) {
+    t.reminderAck = true;
+    t.updated = new Date().toISOString();
+  }
+  renderAll();
+  autoSaveFile();
+  refreshReminderModal();
+  toast(`Напоминаний подтверждено: ${pend.length}`);
+}
+function reminderItemHtml(t) {
+  const overdue = t.reminder < todayISO();
+  return `
+    <div class="reminder-item">
+      <div class="reminder-item-main" data-id="${t.id}" title="Открыть задачу">
+        <div class="reminder-item-text">${escapeHtml(t.text)}</div>
+        <div class="reminder-item-date${overdue ? " overdue" : ""}">🔔 ${fmtDate(t.reminder)}${overdue ? " · просрочено" : ""}</div>
+      </div>
+      <button type="button" class="btn btn-ghost reminder-ack-btn" data-id="${t.id}">Уведомили</button>
+    </div>`;
+}
+function renderReminderModalContent() {
+  els.reminderList.innerHTML = pendingReminders().map(reminderItemHtml).join("");
+}
+function refreshReminderModal() {
+  if (els.reminderModal.classList.contains("hidden")) return;
+  if (!pendingReminders().length) {
+    els.reminderModal.classList.add("hidden");
+    return;
+  }
+  renderReminderModalContent();
+}
+// вызывается ОДИН раз при загрузке страницы: показываем окно со всеми назревшими/просроченными
+function showReminderPopupIfNeeded() {
+  if (!pendingReminders().length) return;
+  renderReminderModalContent();
+  els.reminderModal.classList.remove("hidden");
+}
+
 function normalizeTask(raw) {
   if (!raw || typeof raw !== "object") return null;
   const text = String(raw.text ?? "").trim();
@@ -288,6 +352,8 @@ function normalizeTask(raw) {
     tags,
     notes: String(raw.notes ?? "").trim(),
     recur: normalizeRecur(raw.recur),
+    reminder: typeof raw.reminder === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.reminder) ? raw.reminder : "",
+    reminderAck: Boolean(raw.reminderAck),
     hidden: Boolean(raw.hidden),
     created: typeof raw.created === "string" && raw.created ? raw.created : todayISO(),
     updated: typeof raw.updated === "string" && raw.updated ? raw.updated : (typeof raw.created === "string" && raw.created ? raw.created : todayISO()),
@@ -607,11 +673,22 @@ function taskCardHtml(task) {
   const tags = task.tags.map(tagPill).join("");
   const notes = task.notes ? `<div class="task-notes">${escapeHtml(task.notes)}</div>` : "";
   const hideBtn = task.status === "done" ? `<button type="button" class="task-hide" data-hide="${task.id}" title="Скрыть карточку">Скрыть</button>` : "";
+  let reminderHtml = "";
+  if (task.status === "waiting") {
+    const dueNow = isReminderDue(task);
+    const acked = !!task.reminder && task.reminderAck;
+    reminderHtml = `<div class="task-reminder${dueNow ? " task-reminder-due" : ""}">🔔 <span class="reminder-label">Напоминание</span>
+      <input type="date" class="reminder-input" data-id="${task.id}" value="${task.reminder || ""}" title="Дата напоминания">
+      ${dueNow ? `<button type="button" class="reminder-ack-btn" data-id="${task.id}" title="Напоминание увидели — подсветка погаснет">Уведомили</button>` : ""}
+      ${acked ? `<span class="reminder-ok" title="Напоминание подтверждено">✓</span>` : ""}
+    </div>`;
+  }
   return `
     ${hideBtn}
     <div class="task-text">${escapeHtml(task.text)}</div>
     ${notes}
     <div class="task-meta">${tags}${recurHtml}${dueHtml}</div>
+    ${reminderHtml}
   `;
 }
 
@@ -637,7 +714,9 @@ function renderBoard() {
       card.dataset.id = t.id;
       card.draggable = true;
       card.innerHTML = taskCardHtml(t);
-      card.addEventListener("click", () => {
+      if (isReminderDue(t)) card.classList.add("reminder-glow");
+      card.addEventListener("click", (e) => {
+        if (e.target.closest(".reminder-input, .reminder-ack-btn")) return;
         if (card._justDragged) { card._justDragged = false; return; }
         openModal(t.id);
       });
@@ -659,6 +738,36 @@ function renderBoard() {
         hideBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           hideTask(t.id);
+        });
+      }
+      // напоминание: дата прямо на карточке + кнопка «Уведомили»
+      const remInput = card.querySelector(".reminder-input");
+      if (remInput) {
+        // нативный date-пикер воюет с draggable карточки — временно снимаем drag
+        remInput.addEventListener("mousedown", () => { card.draggable = false; });
+        remInput.addEventListener("click", (e) => e.stopPropagation());
+        const restoreDrag = () => { card.draggable = true; };
+        remInput.addEventListener("mouseup", restoreDrag);
+        remInput.addEventListener("mouseleave", restoreDrag);
+        remInput.addEventListener("change", () => {
+          const task = tasks.find((x) => x.id === t.id);
+          if (!task) return;
+          const val = remInput.value || "";
+          if (val && !/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+          if (val === task.reminder) return;
+          task.reminder = val;
+          task.reminderAck = false;   // новая дата (или очистка) — напоминание снова активно
+          task.updated = new Date().toISOString();
+          renderAll();
+          autoSaveFile();
+          refreshReminderModal();
+        });
+      }
+      const remAck = card.querySelector(".reminder-ack-btn");
+      if (remAck) {
+        remAck.addEventListener("click", (e) => {
+          e.stopPropagation();
+          ackReminder(t.id);
         });
       }
       body.appendChild(card);
@@ -839,6 +948,11 @@ function fillKnownTags() {
   els.knownTags.innerHTML = [...tags].map((t) => `<option value="${escapeHtml(t)}"></option>`).join("");
 }
 
+function syncReminderBlockVisibility() {
+  const isWaiting = els.taskStatus.value === "waiting";
+  els.reminderBlock.classList.toggle("hidden", !isWaiting);
+}
+
 function openModal(id = null) {
   if (id) {
     const t = tasks.find((x) => x.id === id);
@@ -851,6 +965,7 @@ function openModal(id = null) {
     els.taskDue.value = t.due || "";
     els.taskTags.value = t.tags.join(", ");
     els.taskNotes.value = t.notes;
+    els.taskReminder.value = t.reminder || "";
     if (t.recur) {
       els.taskRecurEnabled.checked = true;
       els.taskRecurEvery.value = String(t.recur.every || 1);
@@ -863,6 +978,7 @@ function openModal(id = null) {
       els.taskRecurUntil.value = "";
     }
     syncRecurFieldsVisibility();
+    syncReminderBlockVisibility();
     els.taskDelete.classList.remove("hidden");
   } else {
     editingId = null;
@@ -873,11 +989,13 @@ function openModal(id = null) {
     els.taskDue.value = "";
     els.taskTags.value = "";
     els.taskNotes.value = "";
+    els.taskReminder.value = "";
     els.taskRecurEnabled.checked = false;
     els.taskRecurEvery.value = "1";
     els.taskRecurUnit.value = "week";
     els.taskRecurUntil.value = "";
     syncRecurFieldsVisibility();
+    syncReminderBlockVisibility();
     els.taskDelete.classList.add("hidden");
   }
   fillKnownTags();
@@ -905,6 +1023,7 @@ async function saveTaskFromForm() {
     return;
   }
   const status = normalizeStatus(els.taskStatus.value);
+  const reminderInput = els.taskReminder.value || "";
   const existing = editingId ? tasks.find((x) => x.id === editingId) : null;
   const prevStatus = existing ? existing.status : null;
 
@@ -935,6 +1054,12 @@ async function saveTaskFromForm() {
     existing.tags = tags;
     existing.notes = notes;
     existing.recur = finalRecur;
+    // напоминание относится к ожиданию; при смене этапа данные сохраняем —
+    // вернёшь карточку в «Ожидание» — напоминание снова загорится
+    if (finalStatus === "waiting" && reminderInput !== existing.reminder) {
+      existing.reminder = reminderInput;
+      existing.reminderAck = false;
+    }
     existing.updated = new Date().toISOString();
   } else {
     tasks.push({
@@ -945,6 +1070,8 @@ async function saveTaskFromForm() {
       tags,
       notes,
       recur: finalRecur,
+      reminder: finalStatus === "waiting" ? reminderInput : "",
+      reminderAck: false,
       created: todayISO(),
       updated: new Date().toISOString(),
     });
@@ -1134,6 +1261,26 @@ function setupEvents() {
   $("#btn-new").addEventListener("click", () => openModal(null));
   els.taskRecurEnabled.addEventListener("change", syncRecurFieldsVisibility);
 
+  els.taskStatus.addEventListener("change", syncReminderBlockVisibility);
+
+  // окно напоминаний (показывается один раз при загрузке)
+  const reminderClose = () => els.reminderModal.classList.add("hidden");
+  $("#reminder-close").addEventListener("click", reminderClose);
+  $("#reminder-dismiss").addEventListener("click", reminderClose);
+  $("#reminder-ack-all").addEventListener("click", () => ackAllReminders());
+  els.reminderModal.addEventListener("click", (e) => {
+    if (e.target === els.reminderModal) reminderClose();
+  });
+  els.reminderList.addEventListener("click", (e) => {
+    const ackBtn = e.target.closest(".reminder-ack-btn");
+    if (ackBtn) { ackReminder(ackBtn.dataset.id); return; }
+    const item = e.target.closest(".reminder-item-main");
+    if (item) {
+      reminderClose();
+      openModal(item.dataset.id);
+    }
+  });
+
   $("#btn-settings").addEventListener("click", () => openSettings());
   $("#btn-file").addEventListener("click", async () => {
     const h = await pickFile();
@@ -1222,6 +1369,8 @@ function setupEvents() {
   // клавиатура
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      const rm = document.getElementById("reminder-modal");
+      if (rm && !rm.classList.contains("hidden")) rm.classList.add("hidden");
       const rd = document.getElementById("recur-done-modal");
       if (rd && !rd.classList.contains("hidden")) {
         const cx = document.getElementById("recur-done-cancel-x");
@@ -1253,6 +1402,8 @@ async function init() {
   setupEvents();
   await loadTasks();
   renderAll();
+  // одно из открытий страницы: окно со всеми назревшими/просроченными напоминаниями
+  showReminderPopupIfNeeded();
   // при открытии страницы — тихо проверяем наличие обновлений на GitHub (без перезаписи)
   autoCheckRemote().catch(() => {});
 }
