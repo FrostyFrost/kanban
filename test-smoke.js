@@ -168,6 +168,25 @@ vm.runInContext(src, ctx, { filename: "app.js" });
     t2.reminder = in3; t2.reminderAck = false;
     check("date change: re-arms reminder", isReminderDue(t2) === false && t2.reminderAck === false);
 
+    // --- reveal: назревшее напоминание вскрывает скрытую карточку
+    const hDue = mk({ reminder: "2020-01-01", hidden: true });
+    const hAck = mk({ reminder: "2020-01-01", hidden: true, reminderAck: true });
+    const hFut = mk({ reminder: in3, hidden: true });
+    const hNorem = mk({ hidden: true });
+    tasks = [hDue, hAck, hFut, hNorem];
+    const changed = revealRemindedTasks();
+    check("reveal: overdue hidden card un-hidden", changed && hDue.hidden === false);
+    check("reveal: acked hidden stays hidden", hAck.hidden === true);
+    check("reveal: future hidden stays hidden", hFut.hidden === true);
+    check("reveal: no-reminder hidden stays hidden", hNorem.hidden === true);
+    const ls2 = JSON.parse(localStorage.getItem("kanban.tasks"));
+    check("reveal: persisted to localStorage", ls2.tasks.find((x) => x.id === hDue.id).hidden === false);
+    // popup вызывается после reveal → вскрывшаяся карточка в окне
+    els.reminderModal.classList.add("hidden");
+    showReminderPopupIfNeeded();
+    check("reveal: surfaced card in popup", els.reminderList.innerHTML.includes(hDue.id));
+    tasks = [];
+
     return results;
   })()`, ctx);
 

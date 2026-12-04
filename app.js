@@ -331,6 +331,24 @@ function refreshReminderModal() {
   }
   renderReminderModalContent();
 }
+// дата напоминания наступила — скрытая карточка из «Ожидания» показывается снова
+// (подтверждённые «Уведомили» остаются скрытыми, трогать нечего)
+function revealRemindedTasks() {
+  let changed = false;
+  for (const t of tasks) {
+    if (t.hidden && isReminderDue(t)) {
+      t.hidden = false;
+      t.updated = new Date().toISOString();
+      changed = true;
+    }
+  }
+  if (changed) {
+    saveLocalStorage();
+    autoSaveFile({ silent: true });
+  }
+  return changed;
+}
+
 // вызывается ОДИН раз при загрузке страницы: показываем окно со всеми назревшими/просроченными
 function showReminderPopupIfNeeded() {
   if (!pendingReminders().length) return;
@@ -1401,6 +1419,8 @@ function openSettings() {
 async function init() {
   setupEvents();
   await loadTasks();
+  // назревшее напоминание «вскрывает» скрытую карточку в «Ожидании»
+  revealRemindedTasks();
   renderAll();
   // одно из открытий страницы: окно со всеми назревшими/просроченными напоминаниями
   showReminderPopupIfNeeded();
