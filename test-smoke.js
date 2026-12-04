@@ -158,6 +158,10 @@ vm.runInContext(src, ctx, { filename: "app.js" });
     check("card: future reminder → row without glow/button", htmlFut.includes("reminder-input") && !htmlFut.includes("Уведомили") && !htmlFut.includes("task-reminder-due"));
     const htmlDoing = taskCardHtml(mk({ reminder: "2020-05-05", status: "doing" }));
     check("card: non-waiting → no reminder row", !htmlDoing.includes("task-reminder"));
+    const htmlWait = taskCardHtml(mk({ status: "waiting" }));
+    const htmlDone = taskCardHtml(mk({ status: "done" }));
+    const htmlTodo = taskCardHtml(mk({ status: "todo" }));
+    check("card: hide button on waiting and done, not on todo", htmlWait.includes("Скрыть") && htmlDone.includes("Скрыть") && !htmlTodo.includes("Скрыть"));
 
     // --- смена даты снимает ack (через прямой путь как в обработчике input change)
     const t2 = mk({ reminder: "2020-01-01", reminderAck: true });

@@ -672,7 +672,7 @@ function taskCardHtml(task) {
   const recurHtml = task.recur ? `<span class="recur-badge" title="Повторяется каждые ${task.recur.every} ${task.recur.unit === "day" ? "дни" : task.recur.unit === "week" ? "недели" : task.recur.unit === "month" ? "месяца" : "года"}">↻</span>` : "";
   const tags = task.tags.map(tagPill).join("");
   const notes = task.notes ? `<div class="task-notes">${escapeHtml(task.notes)}</div>` : "";
-  const hideBtn = task.status === "done" ? `<button type="button" class="task-hide" data-hide="${task.id}" title="Скрыть карточку">Скрыть</button>` : "";
+  const hideBtn = (task.status === "done" || task.status === "waiting") ? `<button type="button" class="task-hide" data-hide="${task.id}" title="Скрыть карточку">Скрыть</button>` : "";
   let reminderHtml = "";
   if (task.status === "waiting") {
     const dueNow = isReminderDue(task);
