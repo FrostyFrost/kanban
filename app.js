@@ -23,12 +23,15 @@ const TASK_SELECT_FILE_ACTIVE_KEY = "kanban.fileHandle";
 
 /* ---------- Состояние ---------- */
 let tasks = [];           // текущий список задач
-let tombstones = [];      // [{id, deletedAt}] — запомненные удаления
+let tombstones = [];      // [{id, deletedAt}] — запомненные удалённые
 let calCursor = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let selectedDate = null;
 let editingId = null;
 let dragCard = null;
 let fileHandle = null;    // FileSystemFileHandle из IndexedDB
+// вью-тумблеры шапки: показывать ли скрытые (флаг hidden НЕ меняется)
+let showHiddenWaiting = false;
+let showHiddenDone = false;
 
 /* ---------- DOM ---------- */
 const $ = (s) => document.querySelector(s);
@@ -691,7 +694,11 @@ function taskCardHtml(task) {
   const recurHtml = task.recur ? `<span class="recur-badge" title="Повторяется каждые ${task.recur.every} ${task.recur.unit === "day" ? "дни" : task.recur.unit === "week" ? "недели" : task.recur.unit === "month" ? "месяца" : "года"}">↻</span>` : "";
   const tags = task.tags.map(tagPill).join("");
   const notes = task.notes ? `<div class="task-notes">${escapeHtml(task.notes)}</div>` : "";
-  const hideBtn = (task.status === "done" || task.status === "waiting") ? `<button type="button" class="task-hide" data-hide="${task.id}" title="Скрыть карточку">Скрыть</button>` : "";
+  const hideBtn = (task.status === "done" || task.status === "waiting")
+    ? (task.hidden
+        ? `<button type="button" class="task-hide" data-hide="${task.id}" title="Показать карточку постоянно (снять флаг скрытия)">Показать</button>`
+        : `<button type="button" class="task-hide" data-hide="${task.id}" title="Скрыть карточку">Скрыть</button>`)
+    : "";
   let reminderHtml = "";
   if (task.status === "waiting") {
     const dueNow = isReminderDue(task);
@@ -717,7 +724,7 @@ function renderBoard() {
     const col = document.createElement("div");
     col.className = "column";
     col.dataset.status = status;
-    const items = tasks.filter((t) => t.status === status && !t.hidden);
+    const items = boardItems(status);
     col.innerHTML = `
       <div class="column-header">
         <span class="column-title">${STATUS_LABELS[status]}</span>
@@ -733,6 +740,7 @@ function renderBoard() {
       card.dataset.id = t.id;
       card.draggable = true;
       card.innerHTML = taskCardHtml(t);
+      if (t.hidden) card.classList.add("hidden-revealed");
       if (isReminderDue(t)) card.classList.add("reminder-glow");
       card.addEventListener("click", (e) => {
         if (e.target.closest(".reminder-input, .reminder-ack-btn")) return;
@@ -756,7 +764,8 @@ function renderBoard() {
       if (hideBtn) {
         hideBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          hideTask(t.id);
+          if (t.hidden) unhideTaskCard(t.id);
+          else hideTask(t.id);
         });
       }
       // напоминание: дата прямо на карточке + кнопка «Уведомили»
@@ -927,24 +936,31 @@ function hideTask(id) {
   toast("Карточка скрыта");
 }
 
-// kind="waiting" — скрытые, которые ещё в работе (ожидание/todo/doing);
-// kind="done" — скрытые завершённые (архив)
-function unhideTasks(kind) {
-  let count = 0;
-  for (const t of tasks) {
-    const isDone = t.status === "done";
-    if (t.hidden && ((kind === "done") === isDone)) {
-      t.hidden = false;
-      count++;
-    }
-  }
-  if (count === 0) {
-    toast(kind === "done" ? "Скрытых завершённых нет" : "Скрытых в ожидании нет");
-    return;
-  }
+// кнопка «Показать» на карточке, видимой через тумблер шапки: снимает флаг
+function unhideTaskCard(id) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return;
+  t.hidden = false;
+  t.updated = new Date().toISOString();
   renderAll();
   autoSaveFile();
-  toast(kind === "done" ? `Показано завершённых: ${count}` : `Показано скрытых в ожидании: ${count}`);
+  toast("Карточка снова видна");
+}
+
+// тумблер шапки: вкл/выкл показ скрытых карточек корзины (waiting/done).
+// Флаг hidden НЕ меняется — это только вид, на живёт перезагрузку
+function toggleHiddenView(kind) {
+  if (kind === "done") showHiddenDone = !showHiddenDone;
+  else showHiddenWaiting = !showHiddenWaiting;
+  renderAll();
+}
+
+// какие карточки показывать в колонке с учётом тумблеров
+function boardItems(status) {
+  return tasks.filter((t) =>
+    t.status === status &&
+    (!t.hidden || (status === "done" ? showHiddenDone : showHiddenWaiting))
+  );
 }
 
 function updateHiddenIndicator() {
@@ -955,16 +971,22 @@ function updateHiddenIndicator() {
   const dEl = document.getElementById("header-done-count");
   if (dEl) dEl.textContent = hiddenDone ? ` (${hiddenDone})` : "";
   if (els.btnShowWaiting) {
-    els.btnShowWaiting.disabled = hiddenWaiting === 0;
-    els.btnShowWaiting.title = hiddenWaiting
-      ? `Показать скрытые в ожидании (${hiddenWaiting})`
-      : "Скрытых карточек в ожидании нет";
+    els.btnShowWaiting.disabled = hiddenWaiting === 0 && !showHiddenWaiting;
+    els.btnShowWaiting.classList.toggle("btn-active", showHiddenWaiting);
+    els.btnShowWaiting.title = showHiddenWaiting
+      ? `Скрытые в ожидании (${hiddenWaiting}) показаны — нажмите, чтобы снова скрыть`
+      : hiddenWaiting
+        ? `Показать скрытые в ожидании (${hiddenWaiting})`
+        : "Скрытых карточек в ожидании нет";
   }
   if (els.btnShowDone) {
-    els.btnShowDone.disabled = hiddenDone === 0;
-    els.btnShowDone.title = hiddenDone
-      ? `Показать скрытые завершённые (${hiddenDone})`
-      : "Скрытых завершённых карточек нет";
+    els.btnShowDone.disabled = hiddenDone === 0 && !showHiddenDone;
+    els.btnShowDone.classList.toggle("btn-active", showHiddenDone);
+    els.btnShowDone.title = showHiddenDone
+      ? `Скрытые завершённые (${hiddenDone}) показаны — нажмите, чтобы снова скрыть`
+      : hiddenDone
+        ? `Показать скрытые завершённые (${hiddenDone})`
+        : "Скрытых завершённых карточек нет";
   }
 }
 
@@ -1335,8 +1357,8 @@ function setupEvents() {
       toast("Ошибка чтения файла: " + e.message, "err");
     }
   });
-  els.btnShowWaiting.addEventListener("click", () => unhideTasks("waiting"));
-  els.btnShowDone.addEventListener("click", () => unhideTasks("done"));
+  els.btnShowWaiting.addEventListener("click", () => toggleHiddenView("waiting"));
+  els.btnShowDone.addEventListener("click", () => toggleHiddenView("done"));
   $("#btn-sync").addEventListener("click", () => syncAll());
 
   // календарь

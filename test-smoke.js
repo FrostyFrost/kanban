@@ -188,23 +188,33 @@ vm.runInContext(src, ctx, { filename: "app.js" });
     check("reveal: surfaced card in popup", els.reminderList.innerHTML.includes(hDue.id));
     tasks = [];
 
-    // --- unhide по отдельным кнопкам
-    const uw1 = mk({ status: "waiting", hidden: true });
-    const uw2 = mk({ status: "todo", hidden: true });
-    const ud1 = mk({ status: "done", hidden: true });
-    const ud2 = mk({ status: "done", hidden: true });
-    const uvis = mk({ status: "waiting", hidden: false });
-    tasks = [uw1, uw2, ud1, ud2, uvis];
-    unhideTasks("waiting");
-    check("unhide waiting: only non-done unhidden", uw1.hidden === false && uw2.hidden === false && ud1.hidden === true && ud2.hidden === true && uvis.hidden === false);
-    unhideTasks("done");
-    check("unhide done: archive unhidden", ud1.hidden === false && ud2.hidden === false);
-    check("unhide empty bucket: no-op", unhideTasks("waiting") === undefined && tasks.every((t) => !t.hidden));
-    const ud3 = mk({ status: "done", hidden: true });
-    tasks = [ud3];
-    updateHiddenIndicator();
-    check("indicator: done count on ✔ button", __registry.get("#btn-show-done").disabled === false && __registry.get("#btn-show-waiting").disabled === true);
+    // --- тумблеры шапки: вид переключается, флаг не меняется
+    const vw1 = mk({ status: "waiting", hidden: true });
+    const vw2 = mk({ status: "waiting", hidden: false });
+    const vd1 = mk({ status: "done", hidden: true });
+    tasks = [vw1, vw2, vd1];
+    showHiddenWaiting = false; showHiddenDone = false;
+    check("board: hidden items not shown by default", boardItems("waiting").length === 1 && boardItems("done").length === 0);
+    toggleHiddenView("waiting");
+    check("toggle waiting: hidden shown, flag intact", boardItems("waiting").length === 2 && vw1.hidden === true && showHiddenDone === false);
+    check("indicator: waiting btn active", __registry.get("#btn-show-waiting").classList.contains("btn-active") === true && __registry.get("#btn-show-done").classList.contains("btn-active") === false);
+    const hidUpd = vw1.updated;
+    toggleHiddenView("waiting");
+    check("toggle off: hidden again, flag and updated untouched", boardItems("waiting").length === 1 && vw1.hidden === true && vw1.updated === hidUpd);
+    toggleHiddenView("done");
+    check("toggle done independent", boardItems("done").length === 1 && boardItems("waiting").length === 1);
+    showHiddenDone = false;
+    // карточка, видимая через тумблер, получает кнопку «Показать» (снятие флага)
+    const htmlHidden = taskCardHtml(vw1);
+    check("hidden card: «Показать» button instead of «Скрыть»", htmlHidden.includes(">Показать</button>") && !htmlHidden.includes(">Скрыть</button>"));
+    const htmlVisible = taskCardHtml(vw2);
+    check("visible card: «Скрыть» button", htmlVisible.includes(">Скрыть</button>") && !htmlVisible.includes(">Показать</button>"));
+    unhideTaskCard(vw1.id);
+    check("unhideTaskCard: flag cleared", vw1.hidden === false && vw1.updated !== hidUpd);
     tasks = [];
+    updateHiddenIndicator();
+    check("indicator: counts zero → both disabled", __registry.get("#btn-show-waiting").disabled === true && __registry.get("#btn-show-done").disabled === true);
+    showHiddenWaiting = false; showHiddenDone = false;
 
     return results;
   })()`, ctx);
